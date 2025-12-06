@@ -1,0 +1,4 @@
+playwright>=1.40.0
+httpx>=0.25.0
+Pillow>=10.0.0
+tinydb>=4.8.0
