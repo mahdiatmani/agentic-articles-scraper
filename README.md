@@ -1,8 +1,9 @@
-# Scraper Agents 🤖
+# News Scraper Agent 🤖
 
-AI-powered web scraper that finds the **News section link** on any website.
-
-Uses **Playwright** + **Ollama** (local LLMs) + **TinyDB** (simple JSON storage).
+AI-powered news scraper that automatically:
+1. **Finds** the news section on a website
+2. **Identifies** the news card structure (CSS selectors)
+3. **Extracts** all articles and saves them to MongoDB
 
 ## Setup
 
@@ -10,45 +11,125 @@ Uses **Playwright** + **Ollama** (local LLMs) + **TinyDB** (simple JSON storage)
 pip install -r requirements.txt
 playwright install chromium
 
-# Pull a vision model for Ollama
-ollama pull llama3.2-vision
+# Start Ollama
 ollama serve
 ```
 
 ## Usage
 
 ```bash
-# Find the News section link on BBC
-python main.py https://www.bbc.com
+# Process sites from CSV
+python main.py sites.csv --model deepseek-v3.1:671b-cloud
 
-# Output example:
-# ✅ News section found!
-#    https://www.bbc.com/news
+# Process single site
+python main.py https://www.bbc.com --model deepseek-v3.1:671b-cloud
 
-# Text-only mode (faster, no screenshots)
-python main.py https://www.bbc.com --no-vision
+# Extract more articles per site
+python main.py sites.csv --limit 50 --model deepseek-v3.1:671b-cloud
 
-# Don't save to database
-python main.py https://www.bbc.com --no-save
+# Force re-process existing sites
+python main.py sites.csv --force --model deepseek-v3.1:671b-cloud
 ```
+
+## Options
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `input` | required | CSV file or single URL |
+| `--limit` | 10 | Max articles to extract per site |
+| `--model` | llama3.2-vision | Ollama model |
+| `--mongo-uri` | mongodb://localhost:27017 | MongoDB URI |
+| `--mongo-db` | PARL | Database name |
+| `--force` | false | Re-process existing sites |
+| `--headless` | false | No browser window |
+| `--delay` | 2 | Seconds between sites |
 
 ## What It Does
 
-1. Opens the URL with Playwright
-2. Takes a screenshot + extracts all links
-3. Asks your local LLM: "Which link is the News section?"
-4. Returns the news section URL (like `/news`)
-5. Saves to `scraper_data.json`
+For each site in your CSV:
 
-## View Saved Data
+```
+[1/3] 🌐 https://www.bbc.com
+============================================================
+
+📍 Step 1: Finding news section...
+   ✅ Found: News → https://www.bbc.com/news
+
+📍 Step 2: Finding news card structure...
+   ✅ Found structure:
+      Card: .media-list__item
+      Title: h3
+
+📍 Step 3: Getting article links...
+   Found 25 article links
+
+📍 Step 4: Extracting articles...
+   [1/10] https://www.bbc.com/news/article-123...
+      ✅ Breaking: Major Event Happens...
+   [2/10] https://www.bbc.com/news/article-456...
+      ✅ Politics: New Policy Announced...
+   ...
+```
+
+## MongoDB Collections
+
+### `news_structures` - CSS selectors for each site
+```json
+{
+  "site_url": "https://www.bbc.com",
+  "news_url": "https://www.bbc.com/news",
+  "selectors": {
+    "card": ".media-list__item",
+    "title": "h3",
+    "link": "a",
+    "date": "time"
+  }
+}
+```
+
+### `articles` - Extracted articles
+```json
+{
+  "url": "https://www.bbc.com/news/article-123",
+  "title": "Breaking: Major Event Happens",
+  "authors": "John Smith",
+  "publish_date": "2024-12-05",
+  "language": "en",
+  "main_image": "https://...",
+  "maintext": "Full article text...",
+  "scraped_at": "2024-12-06T10:30:00Z"
+}
+```
+
+## Query Your Data
 
 ```python
-from utils import Storage
+from pymongo import MongoClient
 
-storage = Storage("scraper_data.json")
-for doc in storage.get_recent_news():
-    print(f"Source: {doc['source_url']}")
-    print(f"News:   {doc['news_url']}")
+client = MongoClient("mongodb://localhost:27017")
+db = client["PARL"]
+
+# Get all articles
+for article in db.articles.find().limit(10):
+    print(f"{article['title']}")
+    print(f"  {article['url']}")
+    print()
+
+# Count by site
+pipeline = [
+    {"$group": {"_id": {"$substr": ["$url", 0, 30]}, "count": {"$sum": 1}}}
+]
+for site in db.articles.aggregate(pipeline):
+    print(f"{site['_id']}: {site['count']}")
+```
+
+## CSV Format
+
+```csv
+url
+https://www.bbc.com
+https://www.cnn.com
+https://www.reuters.com
 ```
 
 ## Project Structure
@@ -56,10 +137,11 @@ for doc in storage.get_recent_news():
 ```
 scraper-agents/
 ├── agents/
-│   ├── base_agent.py      # Browser + LLM base class
-│   └── news_finder.py     # News section finder
+│   └── base_agent.py      # Browser + LLM base class
 ├── utils/
 │   ├── ollama_client.py   # Ollama API client
-│   └── storage.py         # TinyDB storage
-└── main.py
+│   ├── storage.py         # MongoDB storage
+│   └── csv_loader.py      # CSV file loader
+├── main.py                # Main scraper script
+└── sites_example.csv      # Example CSV
 ```

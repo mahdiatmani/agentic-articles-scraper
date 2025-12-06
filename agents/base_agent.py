@@ -88,12 +88,20 @@ class BaseAgent(ABC):
             self.start_browser()
         return self._page
 
-    def take_screenshot(self, path: str | None = None) -> str:
-        """Take a screenshot of the current page."""
+    def take_screenshot(self, path: str | None = None, quality: int = 50) -> str:
+        """Take a compressed screenshot of the current page."""
         import tempfile
         if path is None:
-            path = tempfile.gettempdir() + "/screenshot.png"
-        self.page.screenshot(path=path, full_page=False)
+            path = tempfile.gettempdir() + "/screenshot.jpg"
+        
+        # Take screenshot as JPEG with reduced quality for smaller file size
+        self.page.screenshot(
+            path=path,
+            full_page=False,
+            type="jpeg",
+            quality=quality,
+            scale="css",  # Use CSS pixels, not device pixels
+        )
         return path
 
     def get_page_content(self) -> str:
